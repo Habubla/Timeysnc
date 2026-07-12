@@ -1,0 +1,57 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String       @id @default(uuid())
+  name           String
+  email          String       @unique
+  passwordHash   String
+  homeTimezone   String       @default("UTC") // IANA name e.g. 'Europe/Berlin'
+  workStartLocal String       @default("09:00")
+  workEndLocal   String       @default("17:00")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  ownedTeams     Team[]       @relation("TeamOwner")
+  memberships    TeamMember[]
+  sharedTimes    SharedTime[]
+}
+
+model Team {
+  id        String       @id @default(uuid())
+  name      String
+  ownerId   String
+  createdAt DateTime     @default(now())
+
+  owner     User         @relation("TeamOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members   TeamMember[]
+}
+
+model TeamMember {
+  teamId   String
+  userId   String
+  role     String   @default("member") // "owner" | "admin" | "member"
+  joinedAt DateTime @default(now())
+
+  team     Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+}
+
+model SharedTime {
+  id             String   @id @default(uuid())
+  createdById    String
+  utcDatetime    DateTime // Single source of truth — never store converted times
+  sourceTimezone String   // IANA zone for display context ("entered from...")
+  label          String?
+  createdAt      DateTime @default(now())
+
+  createdBy      User     @relation(fields: [createdById], references: [id], onDelete: Cascade)
+}
