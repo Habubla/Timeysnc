@@ -76,6 +76,7 @@ async function authenticateUser(email, password) {
   });
 
   if (!user) {
+    // Return generic error to prevent enumeration
     const err = new Error('Invalid email or password');
     err.code = 'AUTH_ERROR';
     throw err;
@@ -83,6 +84,7 @@ async function authenticateUser(email, password) {
 
   const valid = await bcrypt.compare(password, user.passwordHash);
   if (!valid) {
+    // Return generic error to prevent enumeration
     const err = new Error('Invalid email or password');
     err.code = 'AUTH_ERROR';
     throw err;

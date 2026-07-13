@@ -19,6 +19,7 @@ const sharedTimeRoutes = require('./routes/sharedTimeRoutes');
 
 // Middleware
 const { errorHandler } = require('./middleware/errorHandler');
+const { securityHeaders } = require('./middleware/security');
 
 // Socket
 const { initializeSocket } = require('./socket/teamClock');
@@ -40,6 +41,9 @@ app.use(
 
 // ── Body parsing ─────────────────────────────────────────────────────────────
 app.use(express.json({ limit: '1mb' }));
+
+// ── Security headers ─────────────────────────────────────────────────────────
+app.use(securityHeaders);
 
 // ── Rate limiting ────────────────────────────────────────────────────────────
 const limiter = rateLimit({

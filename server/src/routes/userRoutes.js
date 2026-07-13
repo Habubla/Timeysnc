@@ -4,6 +4,7 @@
 const { Router } = require('express');
 const { authenticate } = require('../middleware/auth');
 const userService = require('../services/userService');
+const { sanitizeString } = require('../utils/sanitize');
 
 const router = Router();
 
@@ -32,6 +33,12 @@ router.get('/me', authenticate, async (req, res, next) => {
 router.put('/me', authenticate, async (req, res, next) => {
   try {
     const { name, homeTimezone, workStartLocal, workEndLocal } = req.body;
+
+    // Sanitize inputs
+    if (name !== undefined) {
+      req.body.name = sanitizeString(name, 100);
+    }
+
     const user = await userService.updateUser(req.user.id, {
       name,
       homeTimezone,

@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server/src/index.js",
     "dev": "nodemon server/src/index.js",
-    "test": "node test-server.js && node test-overlap-calculations.js"
+    "test": "node test-server.js && node test-overlap-calculations.js",
+    "test:server": "jest server/src/"
   },
   "keywords": [
     "timezone",

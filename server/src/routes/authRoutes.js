@@ -3,6 +3,7 @@
 
 const { Router } = require('express');
 const userService = require('../services/userService');
+const { sanitizeString } = require('../utils/sanitize');
 
 const router = Router();
 
@@ -37,7 +38,10 @@ router.post('/signup', async (req, res, next) => {
       });
     }
 
-    const result = await userService.createUser({ name: name.trim(), email, password, homeTimezone });
+    // Sanitize name
+    const sanitizedName = sanitizeString(name, 100);
+
+    const result = await userService.createUser({ name: sanitizedName, email, password, homeTimezone });
     return res.status(201).json(result);
   } catch (err) {
     next(err);
