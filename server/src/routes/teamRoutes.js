@@ -4,6 +4,7 @@
 const { Router } = require('express');
 const { authenticate } = require('../middleware/auth');
 const teamService = require('../services/teamService');
+const { sanitizeString } = require('../utils/sanitize');
 
 const router = Router();
 
@@ -24,7 +25,9 @@ router.post('/', authenticate, async (req, res, next) => {
       });
     }
 
-    const team = await teamService.createTeam(name, req.user.id);
+    const sanitizedName = sanitizeString(name, 50);
+
+    const team = await teamService.createTeam(sanitizedName, req.user.id);
     return res.status(201).json({ team });
   } catch (err) {
     next(err);
@@ -41,6 +44,62 @@ router.get('/', authenticate, async (req, res, next) => {
   try {
     const teams = await teamService.getUserTeams(req.user.id);
     return res.json({ teams });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/teams/invites
+ *
+ * List pending invitations for current user.
+ */
+router.get('/invites', authenticate, async (req, res, next) => {
+  try {
+    const invites = await teamService.getUserInvites(req.user.id);
+    return res.json({ invites });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/teams/:id/invites/:userId/accept
+ *
+ * Accept team invitation.
+ */
+router.post('/:id/invites/:userId/accept', authenticate, async (req, res, next) => {
+  try {
+    if (req.user.id !== req.params.userId) {
+      return res.status(403).json({ error: { message: 'Forbidden', code: 'FORBIDDEN' } });
+    }
+    const result = await teamService.acceptInvite(req.params.id, req.params.userId);
+    
+    // Notify connected clients
+    const io = req.app.get('io');
+    if (io) {
+      const { notifyTeamUpdate } = require('../socket/teamClock');
+      notifyTeamUpdate(io, req.params.id);
+    }
+    
+    return res.json({ status: 'accepted' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/teams/:id/invites/:userId/decline
+ *
+ * Decline team invitation.
+ */
+router.post('/:id/invites/:userId/decline', authenticate, async (req, res, next) => {
+  try {
+    if (req.user.id !== req.params.userId) {
+      return res.status(403).json({ error: { message: 'Forbidden', code: 'FORBIDDEN' } });
+    }
+    await teamService.declineInvite(req.params.id, req.params.userId);
+    return res.json({ status: 'declined' });
   } catch (err) {
     next(err);
   }

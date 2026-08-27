@@ -32,8 +32,9 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const res = await authAPI.login({ email, password });
-    const { user: u, token: t } = res.data;
+    const { user: u, token: t, refreshToken: rt } = res.data;
     localStorage.setItem('timesync_token', t);
+    localStorage.setItem('timesync_refresh_token', rt);
     localStorage.setItem('timesync_user', JSON.stringify(u));
     setToken(t);
     setUser(u);
@@ -42,17 +43,21 @@ export function AuthProvider({ children }) {
 
   const signup = useCallback(async (name, email, password, homeTimezone) => {
     const res = await authAPI.signup({ name, email, password, homeTimezone });
-    const { user: u, token: t } = res.data;
+    const { user: u, token: t, refreshToken: rt } = res.data;
     localStorage.setItem('timesync_token', t);
+    localStorage.setItem('timesync_refresh_token', rt);
     localStorage.setItem('timesync_user', JSON.stringify(u));
     setToken(t);
     setUser(u);
     return u;
   }, []);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem('timesync_token');
-    localStorage.removeItem('timesync_user');
+  const logout = useCallback(async () => {
+    try {
+      await authAPI.logout();
+    } catch (err) {
+      console.error(err);
+    }
     setToken(null);
     setUser(null);
   }, []);

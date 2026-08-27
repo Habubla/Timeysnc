@@ -54,6 +54,7 @@ async function createSharedTime(userId, { datetime, sourceTimezone, label }) {
   // Return with formatted source-zone display
   return {
     id: shared.id,
+    accessKey: shared.accessKey,
     label: shared.label,
     utcDatetime: shared.utcDatetime.toISOString(),
     sourceTimezone: shared.sourceTimezone,
@@ -67,11 +68,12 @@ async function createSharedTime(userId, { datetime, sourceTimezone, label }) {
  * Resolve a shared time, converting it to the viewer's timezone.
  *
  * @param {string} id - SharedTime UUID.
+ * @param {string} accessKey - Access key for validation.
  * @param {string} [viewerTimezone='UTC'] - IANA timezone for the viewer's display.
  * @returns {Promise<object>} Source display + viewer display information.
- * @throws {Error} NOT_FOUND if id is invalid, VALIDATION_ERROR if timezone is invalid.
+ * @throws {Error} NOT_FOUND if id is invalid or accessKey mismatches, VALIDATION_ERROR if timezone is invalid.
  */
-async function resolveSharedTime(id, viewerTimezone = 'UTC') {
+async function resolveSharedTime(id, accessKey, viewerTimezone = 'UTC') {
   if (!isValidTimezone(viewerTimezone)) {
     const err = new Error(`Invalid viewer timezone: ${viewerTimezone}`);
     err.code = 'VALIDATION_ERROR';
@@ -87,7 +89,7 @@ async function resolveSharedTime(id, viewerTimezone = 'UTC') {
     },
   });
 
-  if (!shared) {
+  if (!shared || shared.accessKey !== accessKey) {
     const err = new Error('Shared time not found');
     err.code = 'NOT_FOUND';
     throw err;

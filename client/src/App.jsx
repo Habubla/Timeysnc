@@ -25,10 +25,10 @@ function ProtectedRoute({ children }) {
 
   if (loading) {
     return (
-      <div className="auth-page">
-        <div style={{ textAlign: 'center' }}>
-          <div className="spinner" style={{ width: '40px', height: '40px', margin: '0 auto', borderWidth: '3px' }} />
-          <p style={{ marginTop: 'var(--space-md)', color: 'var(--text-secondary)' }}>Loading…</p>
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="text-center">
+          <span className="material-symbols-outlined text-primary text-4xl animate-pulse text-glow block mb-sm">sync</span>
+          <p className="font-label-mono text-label-mono text-on-surface-variant uppercase tracking-widest">Initializing...</p>
         </div>
       </div>
     );

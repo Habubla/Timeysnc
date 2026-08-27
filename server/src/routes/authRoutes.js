@@ -79,4 +79,43 @@ router.post('/login', async (req, res, next) => {
   }
 });
 
+/**
+ * POST /api/auth/refresh
+ *
+ * Refresh access token using refresh token.
+ */
+router.post('/refresh', async (req, res, next) => {
+  try {
+    const { refreshToken } = req.body;
+    if (!refreshToken) {
+      return res.status(400).json({ error: { message: 'Refresh token required', code: 'VALIDATION_ERROR' } });
+    }
+
+    const result = await userService.refreshAccessToken(refreshToken);
+    return res.json(result);
+  } catch (err) {
+    if (err.code === 'AUTH_ERROR') {
+      return res.status(401).json({ error: { message: err.message, code: err.code } });
+    }
+    next(err);
+  }
+});
+
+/**
+ * POST /api/auth/logout
+ *
+ * Revoke refresh token.
+ */
+router.post('/logout', async (req, res, next) => {
+  try {
+    const { refreshToken } = req.body;
+    if (refreshToken) {
+      await userService.revokeRefreshToken(refreshToken);
+    }
+    return res.json({ message: 'Logged out successfully' });
+  } catch (err) {
+    next(err);
+  }
+});
+
 module.exports = router;

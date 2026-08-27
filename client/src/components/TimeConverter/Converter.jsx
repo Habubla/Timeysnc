@@ -2,51 +2,41 @@ import React, { useState, useEffect } from 'react';
 import { DateTime } from 'luxon';
 import { conversionAPI } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
-import TimezoneSelect from '../common/TimezoneSelect';
-import Button from '../common/Button';
 import { useToast } from '../../contexts/ToastContext';
+import TimezoneSelect from '../common/TimezoneSelect';
 import { friendlyZoneName, getOffsetLabel, isDifferentDay } from '../../utils/time';
 
 export default function Converter() {
   const { user } = useAuth();
   const toast = useToast();
 
-  const [datetime, setDatetime] = useState('');
+  const [date, setDate] = useState('');
+  const [time, setTime] = useState('');
   const [fromTz, setFromTz] = useState(user?.homeTimezone || 'UTC');
-  const [targetTzInput, setTargetTzInput] = useState('');
   const [targets, setTargets] = useState(['America/New_York', 'Europe/London', 'Asia/Tokyo']);
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  // Initialize datetime to current time
   useEffect(() => {
     const now = DateTime.now().setZone(fromTz);
-    setDatetime(now.toFormat("yyyy-MM-dd'T'HH:mm"));
+    setDate(now.toFormat('yyyy-MM-dd'));
+    setTime(now.toFormat('HH:mm'));
   }, [fromTz]);
 
   const addTarget = (tz) => {
-    if (tz && !targets.includes(tz)) {
-      setTargets([...targets, tz]);
-    }
+    if (tz && !targets.includes(tz)) setTargets([...targets, tz]);
   };
-
-  const removeTarget = (tz) => {
-    setTargets(targets.filter((t) => t !== tz));
-  };
+  const removeTarget = (tz) => setTargets(targets.filter(t => t !== tz));
 
   const handleConvert = async () => {
-    if (!datetime || targets.length === 0) {
+    if (!date || !time || targets.length === 0) {
       toast.error('Please enter a time and at least one target timezone');
       return;
     }
-
     setLoading(true);
     try {
-      const res = await conversionAPI.convert({
-        datetime,
-        fromTimezone: fromTz,
-        toTimezones: targets,
-      });
+      const datetime = date + 'T' + time;
+      const res = await conversionAPI.convert({ datetime, fromTimezone: fromTz, toTimezones: targets });
       setResults(res.data);
     } catch (err) {
       toast.error(err.message);
@@ -56,78 +46,109 @@ export default function Converter() {
   };
 
   return (
-    <div className="converter-section slide-up">
-      {/* Input row */}
-      <div className="converter-input-row">
-        <div className="input-group" style={{ flex: 2, minWidth: '220px' }}>
-          <label htmlFor="conv-datetime">Date & Time</label>
-          <input
-            type="datetime-local"
-            id="conv-datetime"
-            className="input-field"
-            value={datetime}
-            onChange={(e) => setDatetime(e.target.value)}
-          />
+    <>
+      {/* Input Controls (Bento Layout) */}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-lg">
+        {/* Main Input Card */}
+        <div className="glass-panel crimson-glow rounded-xl p-xl md:col-span-8 flex flex-col justify-center space-y-lg">
+          <div className="flex flex-col md:flex-row gap-lg items-end">
+            <div className="flex-1 w-full">
+              <label className="font-label-mono text-label-mono text-primary uppercase mb-xs block">Source Timezone</label>
+              <TimezoneSelect value={fromTz} onChange={setFromTz} label="" id="conv-from-tz" />
+            </div>
+            <div className="flex-1 w-full flex gap-md">
+              <div className="flex-1">
+                <label className="font-label-mono text-label-mono text-primary uppercase mb-xs block">Date</label>
+                <input
+                  type="date"
+                  className="w-full bg-transparent border-0 border-b border-primary/40 text-on-surface font-body-lg text-body-lg focus:ring-0 focus:border-primary py-sm px-0 neon-input"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                />
+              </div>
+              <div className="flex-1">
+                <label className="font-label-mono text-label-mono text-primary uppercase mb-xs block">Time</label>
+                <input
+                  type="time"
+                  className="w-full bg-transparent border-0 border-b border-primary/40 text-on-surface font-body-lg text-body-lg focus:ring-0 focus:border-primary py-sm px-0 neon-input"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
         </div>
-        <TimezoneSelect
-          value={fromTz}
-          onChange={setFromTz}
-          label="Source Timezone"
-          id="conv-from-tz"
-        />
-        <Button onClick={handleConvert} loading={loading} icon="🔄" style={{ alignSelf: 'flex-end' }}>
-          Convert
-        </Button>
+
+        {/* Action Card */}
+        <div className="glass-panel rounded-xl p-lg md:col-span-4 flex flex-col items-center justify-center space-y-md">
+          <span className="material-symbols-outlined text-4xl text-primary opacity-80 mb-sm text-glow">settings_timelapse</span>
+          <p className="font-label-mono text-label-mono text-center text-on-surface-variant opacity-70">
+            {results ? `${results.conversions?.length || 0} vectors resolved.` : 'Awaiting execution protocol.'}
+          </p>
+          <button
+            onClick={handleConvert}
+            disabled={loading}
+            className="w-full py-md bg-primary/10 border border-primary/50 text-primary font-label-mono text-label-mono uppercase tracking-widest rounded-DEFAULT hover:bg-primary/20 hover:shadow-[0_0_15px_rgba(239,68,68,0.3)] transition-all disabled:opacity-50"
+          >
+            {loading ? 'Processing...' : 'Recalculate Grid'}
+          </button>
+        </div>
       </div>
 
-      {/* Target zones */}
-      <div style={{ marginBottom: 'var(--space-lg)' }}>
-        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>
-          Target Timezones
+      {/* Results Grid */}
+      {results && results.conversions && (
+        <div className="space-y-md pt-xl">
+          <h3 className="font-label-mono text-label-mono text-on-surface-variant border-b border-primary/20 pb-sm uppercase tracking-widest">Target Vectors</h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-md">
+            {results.conversions.map((conv) => {
+              const convDt = DateTime.fromISO(conv.datetime, { zone: conv.timezone });
+              const sourceDt = DateTime.fromISO(results.source.datetime, { zone: results.source.timezone });
+              const dayChanged = isDifferentDay(sourceDt, convDt);
+              return (
+                <div key={conv.timezone} className="glass-panel rounded-lg p-lg flex flex-col justify-between group hover:border-primary transition-colors hover:shadow-[0_0_20px_rgba(239,68,68,0.15)]">
+                  <div className="flex justify-between items-start mb-xl">
+                    <div>
+                      <h4 className="font-body-lg text-body-lg text-on-surface font-medium">{friendlyZoneName(conv.timezone)}</h4>
+                      <p className="font-label-mono text-label-mono text-on-surface-variant opacity-60">{getOffsetLabel(conv.timezone)}</p>
+                    </div>
+                    <span className="material-symbols-outlined text-primary opacity-0 group-hover:opacity-100 transition-opacity">sync_alt</span>
+                  </div>
+                  <div>
+                    <p className="font-display-time text-display-time text-on-background tracking-tighter leading-none mb-xs text-glow">{convDt.toFormat('HH:mm')}</p>
+                    <p className="font-label-mono text-label-mono text-primary opacity-80">{convDt.toFormat('LLL dd, yyyy')}</p>
+                    {dayChanged && <p className="font-label-mono text-[10px] text-tertiary mt-xs">⚠ Different day</p>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
-        <div className="converter-targets">
-          {targets.map((tz) => (
-            <span key={tz} className="converter-target-chip">
-              {friendlyZoneName(tz)}
-              <button onClick={() => removeTarget(tz)} title="Remove">✕</button>
-            </span>
-          ))}
+      )}
+
+      {/* Add Target */}
+      <div className="flex justify-center pt-xl pb-xl">
+        <div className="flex items-center space-x-sm text-primary font-label-mono text-label-mono uppercase">
+          <span className="material-symbols-outlined text-sm">add</span>
           <TimezoneSelect
-            value={targetTzInput}
-            onChange={(tz) => {
-              addTarget(tz);
-              setTargetTzInput('');
-            }}
+            value=""
+            onChange={(tz) => addTarget(tz)}
             label=""
             id="conv-add-target"
           />
         </div>
       </div>
 
-      {/* Results */}
-      {results && results.conversions && (
-        <div className="converter-results">
-          {results.conversions.map((conv, i) => {
-            const sourceDt = DateTime.fromISO(results.source.datetime, { zone: results.source.timezone });
-            const convDt = DateTime.fromISO(conv.datetime, { zone: conv.timezone });
-            const dayChanged = isDifferentDay(sourceDt, convDt);
-
-            return (
-              <div key={conv.timezone} className="converter-result-card" style={{ animationDelay: `${i * 0.05}s` }}>
-                <div className="time-zone-badge" style={{ marginBottom: '8px' }}>
-                  {getOffsetLabel(conv.timezone)}
-                </div>
-                <div className="time-display-sm">{convDt.toFormat('h:mm a')}</div>
-                <div className="time-date">{convDt.toFormat('cccc, LLL d, yyyy')}</div>
-                <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginTop: '4px' }}>
-                  {friendlyZoneName(conv.timezone)}
-                </div>
-                {dayChanged && <div className="date-changed-badge">Different day!</div>}
-              </div>
-            );
-          })}
+      {/* Target chips */}
+      {targets.length > 0 && (
+        <div className="flex flex-wrap gap-sm mb-lg">
+          {targets.map(tz => (
+            <span key={tz} className="inline-flex items-center gap-xs px-md py-xs bg-surface-container border border-primary/20 rounded-full font-label-mono text-label-mono text-on-surface-variant">
+              {friendlyZoneName(tz)}
+              <button onClick={() => removeTarget(tz)} className="text-primary hover:text-white ml-xs">×</button>
+            </span>
+          ))}
         </div>
       )}
-    </div>
+    </>
   );
 }

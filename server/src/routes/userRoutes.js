@@ -54,10 +54,17 @@ router.put('/me', authenticate, async (req, res, next) => {
 /**
  * GET /api/users/:id/local-time
  *
- * Return the current local time for any user (public endpoint).
+ * Return the current local time for any user.
+ * Restricted to users who share a team with the target user.
  */
-router.get('/:id/local-time', async (req, res, next) => {
+router.get('/:id/local-time', authenticate, async (req, res, next) => {
   try {
+    const { shareTeam } = require('../services/teamService');
+    const shared = await shareTeam(req.user.id, req.params.id);
+    if (!shared) {
+      return res.status(403).json({ error: { message: 'Forbidden: you must share a team to view this user\'s local time', code: 'FORBIDDEN' } });
+    }
+
     const timeInfo = await userService.getUserLocalTime(req.params.id);
     return res.json(timeInfo);
   } catch (err) {

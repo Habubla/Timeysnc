@@ -9,8 +9,11 @@ const conversionService = require('./conversionService');
 
 const prisma = new PrismaClient();
 
+const { v4: uuidv4 } = require('uuid');
+
 const BCRYPT_ROUNDS = 10;
-const JWT_EXPIRY = '7d';
+const JWT_EXPIRY = '15m'; // Short-lived access token
+const REFRESH_EXPIRY_DAYS = 7; // Long-lived refresh token
 
 /**
  * Fields to select when returning a user (excludes passwordHash).
@@ -38,10 +41,24 @@ function signToken(userId) {
 }
 
 /**
+ * Generate and store a refresh token.
+ */
+async function signRefreshToken(userId) {
+  const token = uuidv4();
+  const expiresAt = new Date();
+  expiresAt.setDate(expiresAt.getDate() + REFRESH_EXPIRY_DAYS);
+  
+  await prisma.refreshToken.create({
+    data: { token, userId, expiresAt }
+  });
+  return token;
+}
+
+/**
  * Register a new user.
  *
  * @param {{ name: string, email: string, password: string, homeTimezone?: string }} data
- * @returns {Promise<{ user: object, token: string }>}
+ * @returns {Promise<{ user: object, token: string, refreshToken: string }>}
  * @throws {Error} On invalid timezone or duplicate email (propagated as Prisma P2002).
  */
 async function createUser({ name, email, password, homeTimezone = 'UTC' }) {
@@ -53,13 +70,23 @@ async function createUser({ name, email, password, homeTimezone = 'UTC' }) {
 
   const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
-  const user = await prisma.user.create({
-    data: { name, email: email.toLowerCase().trim(), passwordHash, homeTimezone },
-    select: PUBLIC_USER_SELECT,
-  });
+  try {
+    const user = await prisma.user.create({
+      data: { name, email: email.toLowerCase().trim(), passwordHash, homeTimezone },
+      select: PUBLIC_USER_SELECT,
+    });
 
-  const token = signToken(user.id);
-  return { user, token };
+    const token = signToken(user.id);
+    const refreshToken = await signRefreshToken(user.id);
+    return { user, token, refreshToken };
+  } catch (err) {
+    if (err.code === 'P2002') {
+      const genericErr = new Error("If this email is available, you'll receive a confirmation.");
+      genericErr.code = 'ENUMERATION_SAFE';
+      throw genericErr;
+    }
+    throw err;
+  }
 }
 
 /**
@@ -67,7 +94,7 @@ async function createUser({ name, email, password, homeTimezone = 'UTC' }) {
  *
  * @param {string} email
  * @param {string} password
- * @returns {Promise<{ user: object, token: string }>}
+ * @returns {Promise<{ user: object, token: string, refreshToken: string }>}
  * @throws {Error} With `code: 'AUTH_ERROR'` when credentials are invalid.
  */
 async function authenticateUser(email, password) {
@@ -76,7 +103,6 @@ async function authenticateUser(email, password) {
   });
 
   if (!user) {
-    // Return generic error to prevent enumeration
     const err = new Error('Invalid email or password');
     err.code = 'AUTH_ERROR';
     throw err;
@@ -84,16 +110,48 @@ async function authenticateUser(email, password) {
 
   const valid = await bcrypt.compare(password, user.passwordHash);
   if (!valid) {
-    // Return generic error to prevent enumeration
     const err = new Error('Invalid email or password');
     err.code = 'AUTH_ERROR';
     throw err;
   }
 
-  // Strip passwordHash before returning
   const { passwordHash: _, ...safeUser } = user;
   const token = signToken(user.id);
-  return { user: safeUser, token };
+  const refreshToken = await signRefreshToken(user.id);
+  return { user: safeUser, token, refreshToken };
+}
+
+/**
+ * Exchange a valid refresh token for a new access token.
+ */
+async function refreshAccessToken(tokenStr) {
+  const token = await prisma.refreshToken.findUnique({
+    where: { token: tokenStr },
+    include: { user: { select: PUBLIC_USER_SELECT } }
+  });
+
+  if (!token || token.expiresAt < new Date()) {
+    if (token) {
+      await prisma.refreshToken.delete({ where: { token: tokenStr } });
+    }
+    const err = new Error('Invalid or expired refresh token');
+    err.code = 'AUTH_ERROR';
+    throw err;
+  }
+
+  const newAccessToken = signToken(token.userId);
+  return { token: newAccessToken, user: token.user };
+}
+
+/**
+ * Revoke a refresh token.
+ */
+async function revokeRefreshToken(tokenStr) {
+  try {
+    await prisma.refreshToken.delete({ where: { token: tokenStr } });
+  } catch (err) {
+    // Ignore if not found
+  }
 }
 
 /**
@@ -188,6 +246,8 @@ async function getUserLocalTime(id) {
 module.exports = {
   createUser,
   authenticateUser,
+  refreshAccessToken,
+  revokeRefreshToken,
   getUserById,
   updateUser,
   getUserLocalTime,

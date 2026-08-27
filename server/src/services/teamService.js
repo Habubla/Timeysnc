@@ -26,7 +26,7 @@ async function createTeam(name, ownerId) {
       name: name.trim(),
       ownerId,
       members: {
-        create: { userId: ownerId, role: 'owner' },
+        create: { userId: ownerId, role: 'owner', status: 'accepted' },
       },
     },
     include: {
@@ -47,11 +47,11 @@ async function createTeam(name, ownerId) {
  */
 async function getUserTeams(userId) {
   const memberships = await prisma.teamMember.findMany({
-    where: { userId },
+    where: { userId, status: 'accepted' },
     include: {
       team: {
         include: {
-          _count: { select: { members: true } },
+          _count: { select: { members: { where: { status: 'accepted' } } } },
           owner: { select: { id: true, name: true } },
         },
       },
@@ -150,9 +150,8 @@ async function addMember(teamId, email, requesterId) {
   });
 
   if (!userToAdd) {
-    const err = new Error('No user found with that email');
-    err.code = 'NOT_FOUND';
-    throw err;
+    // Return generic success to prevent email enumeration
+    return { status: 'pending', user: { email } };
   }
 
   // Check not already a member
@@ -161,13 +160,12 @@ async function addMember(teamId, email, requesterId) {
   });
 
   if (existing) {
-    const err = new Error('User is already a member of this team');
-    err.code = 'VALIDATION_ERROR';
-    throw err;
+    // Return generic success to prevent email enumeration
+    return existing;
   }
 
   const membership = await prisma.teamMember.create({
-    data: { teamId, userId: userToAdd.id, role: 'member' },
+    data: { teamId, userId: userToAdd.id, role: 'member', status: 'pending' },
     include: {
       user: { select: { id: true, name: true, email: true, homeTimezone: true } },
     },
@@ -253,6 +251,7 @@ async function getTeamOverview(teamId) {
             },
           },
         },
+        orderBy: { joinedAt: 'asc' },
       },
     },
   });
@@ -263,38 +262,24 @@ async function getTeamOverview(teamId) {
     throw err;
   }
 
+  // Pre-calculate live times for all members
   return team.members.map((m) => {
-    const timeInfo = conversionService.getCurrentTimeInZone(m.user.homeTimezone);
-
-    // Determine if the member is within working hours
-    const { DateTime } = require('luxon');
-    const now = DateTime.now().setZone(m.user.homeTimezone);
-    let isWorking = false;
-
-    // Check if workStartLocal and workEndLocal are valid before parsing
-    if (m.user.workStartLocal && m.user.workEndLocal) {
-      const [startH, startM] = m.user.workStartLocal.split(':').map(Number);
-      const [endH, endM] = m.user.workEndLocal.split(':').map(Number);
-
-      // Validate parsed values
-      if (!isNaN(startH) && !isNaN(startM) && !isNaN(endH) && !isNaN(endM)) {
-        const currentMinutes = now.hour * 60 + now.minute;
-        const startMinutes = startH * 60 + startM;
-        const endMinutes = endH * 60 + endM;
-        isWorking = currentMinutes >= startMinutes && currentMinutes < endMinutes;
-      }
-    }
+    const timeInfo = conversionService.convertTimeToZone(new Date().toISOString(), m.user.homeTimezone);
+    const workingStatus = conversionService.getWorkingStatus(
+      timeInfo.timeStr,
+      m.user.workStartLocal,
+      m.user.workEndLocal
+    );
 
     return {
       userId: m.user.id,
       name: m.user.name,
       email: m.user.email,
       role: m.role,
-      homeTimezone: m.user.homeTimezone,
-      workStartLocal: m.user.workStartLocal,
-      workEndLocal: m.user.workEndLocal,
+      status: m.status,
+      timezone: m.user.homeTimezone,
       ...timeInfo,
-      isWorkingHours: isWorking,
+      workingStatus,
     };
   });
 }
@@ -344,6 +329,70 @@ async function findOverlapWindows(teamId, durationMinutes, dateStr) {
   return conversionService.getOverlapWindows(members, durationMinutes, dateStr);
 }
 
+/**
+ * Check if two users share at least one team.
+ *
+ * @param {string} userIdA
+ * @param {string} userIdB
+ * @returns {Promise<boolean>}
+ */
+async function shareTeam(userIdA, userIdB) {
+  if (userIdA === userIdB) return true;
+
+  const count = await prisma.teamMember.count({
+    where: {
+      userId: userIdA,
+      status: 'accepted',
+      team: {
+        members: {
+          some: { userId: userIdB, status: 'accepted' }
+        }
+      }
+    }
+  });
+  return count > 0;
+}
+
+/**
+ * Get pending team invitations for a user.
+ */
+async function getUserInvites(userId) {
+  const memberships = await prisma.teamMember.findMany({
+    where: { userId, status: 'pending' },
+    include: {
+      team: {
+        select: {
+          id: true,
+          name: true,
+          owner: { select: { name: true } },
+        },
+      },
+    },
+    orderBy: { joinedAt: 'desc' },
+  });
+
+  return memberships.map(m => m.team);
+}
+
+/**
+ * Accept a pending team invitation.
+ */
+async function acceptInvite(teamId, userId) {
+  return prisma.teamMember.update({
+    where: { teamId_userId: { teamId, userId } },
+    data: { status: 'accepted', joinedAt: new Date() },
+  });
+}
+
+/**
+ * Decline a pending team invitation.
+ */
+async function declineInvite(teamId, userId) {
+  return prisma.teamMember.delete({
+    where: { teamId_userId: { teamId, userId } },
+  });
+}
+
 module.exports = {
   createTeam,
   getUserTeams,
@@ -352,4 +401,8 @@ module.exports = {
   removeMember,
   getTeamOverview,
   findOverlapWindows,
+  shareTeam,
+  getUserInvites,
+  acceptInvite,
+  declineInvite,
 };

@@ -1,10 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { nowInZone, formatTimeWithSeconds, formatDate } from '../../utils/time';
 
-/**
- * Animated clock display that ticks every second.
- * Shows current time in the given IANA timezone.
- */
 export default function LiveClock({ timezone, size = 'default', showDate = true, showSeconds = true }) {
   const [dt, setDt] = useState(() => nowInZone(timezone));
 
@@ -15,14 +11,21 @@ export default function LiveClock({ timezone, size = 'default', showDate = true,
     return () => clearInterval(interval);
   }, [timezone]);
 
-  const sizeClass = size === 'lg' ? 'time-display-lg' : size === 'sm' ? 'time-display-sm' : 'time-display';
+  if (size === 'raw') {
+    return (
+      <>
+        <span>{showSeconds ? formatTimeWithSeconds(dt) : dt.toFormat('HH:mm')}</span>
+        {showDate && <div className="text-sm opacity-70 mt-1">{formatDate(dt)}</div>}
+      </>
+    );
+  }
 
   return (
-    <div style={{ animation: 'clockTick 2s ease-in-out infinite' }}>
-      <div className={sizeClass}>
-        {showSeconds ? formatTimeWithSeconds(dt) : dt.toFormat('h:mm a')}
+    <div className="inline-block">
+      <div className="leading-none">
+        {showSeconds ? formatTimeWithSeconds(dt) : dt.toFormat('HH:mm')}
       </div>
-      {showDate && <div className="time-date">{formatDate(dt)}</div>}
+      {showDate && <div className="text-sm opacity-70 mt-1">{formatDate(dt)}</div>}
     </div>
   );
 }

@@ -4,6 +4,7 @@
 const { Router } = require('express');
 const { authenticate, optionalAuth } = require('../middleware/auth');
 const sharedTimeService = require('../services/sharedTimeService');
+const { sanitizeString } = require('../utils/sanitize');
 
 const router = Router();
 
@@ -31,10 +32,12 @@ router.post('/', authenticate, async (req, res, next) => {
       });
     }
 
+    const sanitizedLabel = label ? sanitizeString(label, 200) : undefined;
+
     const result = await sharedTimeService.createSharedTime(req.user.id, {
       datetime,
       sourceTimezone,
-      label,
+      label: sanitizedLabel,
     });
 
     return res.status(201).json(result);
@@ -43,18 +46,32 @@ router.post('/', authenticate, async (req, res, next) => {
   }
 });
 
+const rateLimit = require('express-rate-limit');
+
+const resolveLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  message: { error: { message: 'Too many requests', code: 'RATE_LIMIT' } },
+});
+
 /**
  * GET /api/shared-times/:id
  *
  * Resolve a shared time, optionally converting to a viewer's timezone.
  * Query: ?tz=America/New_York (optional, defaults to UTC)
+ * Query: ?key=accessKey
  * Public endpoint (no auth required, optional auth supported).
  */
-router.get('/:id', optionalAuth, async (req, res, next) => {
+router.get('/:id', resolveLimiter, optionalAuth, async (req, res, next) => {
   try {
     const viewerTimezone = req.query.tz || (req.user ? req.user.homeTimezone : 'UTC');
+    const accessKey = req.query.key;
 
-    const result = await sharedTimeService.resolveSharedTime(req.params.id, viewerTimezone);
+    if (!accessKey) {
+      return res.status(404).json({ error: { message: 'Shared time not found', code: 'NOT_FOUND' } });
+    }
+
+    const result = await sharedTimeService.resolveSharedTime(req.params.id, accessKey, viewerTimezone);
     return res.json(result);
   } catch (err) {
     next(err);

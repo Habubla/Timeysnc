@@ -60,16 +60,25 @@ const limiter = rateLimit({
 });
 app.use(limiter);
 
+const authLimiter = rateLimit({
+  windowMs: 60 * 1000,       // 1 minute
+  max: 5,                    // 5 attempts
+  message: { error: { message: 'Too many auth attempts, try again in a minute', code: 'RATE_LIMIT' } },
+});
+
 // ── Health check ─────────────────────────────────────────────────────────────
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
 // ── API routes ───────────────────────────────────────────────────────────────
-app.use('/api/auth', authRoutes);
+app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/convert', conversionRoutes);
 app.use('/api/teams', teamRoutes);
+
+const publicCors = cors({ origin: '*', methods: ['GET'] });
+app.use('/api/shared-times/:id', publicCors);
 app.use('/api/shared-times', sharedTimeRoutes);
 
 // ── Global error handler (must be after routes) ──────────────────────────────

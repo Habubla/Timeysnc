@@ -21,6 +21,7 @@ model User {
   ownedTeams     Team[]       @relation("TeamOwner")
   memberships    TeamMember[]
   sharedTimes    SharedTime[]
+  refreshTokens  RefreshToken[]
 }
 
 model Team {
@@ -37,6 +38,7 @@ model TeamMember {
   teamId   String
   userId   String
   role     String   @default("member") // "owner" | "admin" | "member"
+  status   String   @default("pending") // "pending" | "accepted" | "declined"
   joinedAt DateTime @default(now())
 
   team     Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
@@ -47,6 +49,7 @@ model TeamMember {
 
 model SharedTime {
   id             String   @id @default(uuid())
+  accessKey      String   @default(cuid())
   createdById    String
   utcDatetime    DateTime // Single source of truth — never store converted times
   sourceTimezone String   // IANA zone for display context ("entered from...")
@@ -54,4 +57,13 @@ model SharedTime {
   createdAt      DateTime @default(now())
 
   createdBy      User     @relation(fields: [createdById], references: [id], onDelete: Cascade)
+}
+
+model RefreshToken {
+  token     String   @id
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

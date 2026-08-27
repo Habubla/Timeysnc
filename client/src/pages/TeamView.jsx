@@ -4,11 +4,9 @@ import { teamAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSocket } from '../contexts/SocketContext';
-import RosterGrid from '../components/TeamRoster/RosterGrid';
+import LiveClock from '../components/common/LiveClock';
 import OverlapFinder from '../components/MeetingFinder/OverlapFinder';
-import Modal from '../components/common/Modal';
-import Input from '../components/common/Input';
-import Button from '../components/common/Button';
+import { friendlyZoneName, getOffsetLabel, avatarColor, getInitials } from '../utils/time';
 
 export default function TeamView() {
   const { id } = useParams();
@@ -35,24 +33,16 @@ export default function TeamView() {
     } catch (err) {
       toast.error(err.message);
       navigate('/teams');
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
   };
 
-  useEffect(() => {
-    fetchTeam();
-  }, [id]);
+  useEffect(() => { fetchTeam(); }, [id]);
 
-  // Join Socket.IO room for this team
   useEffect(() => {
     if (!socket || !id) return;
     socket.emit('join-team', id);
     socket.on('team-update', () => fetchTeam());
-    return () => {
-      socket.emit('leave-team', id);
-      socket.off('team-update');
-    };
+    return () => { socket.emit('leave-team', id); socket.off('team-update'); };
   }, [socket, id]);
 
   const handleAddMember = async (e) => {
@@ -60,85 +50,117 @@ export default function TeamView() {
     setAddLoading(true);
     try {
       await teamAPI.addMember(id, addEmail);
-      toast.success(`Invited ${addEmail}`);
+      toast.success('Invited ' + addEmail);
       setAddEmail('');
       setAddModalOpen(false);
       await fetchTeam();
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setAddLoading(false);
-    }
+    } catch (err) { toast.error(err.message); }
+    finally { setAddLoading(false); }
   };
 
   if (loading) {
     return (
-      <div className="fade-in">
-        <div className="page-header">
-          <div className="skeleton" style={{ width: '200px', height: '32px' }} />
+      <main className="flex-grow p-margin-mobile md:p-margin-desktop w-full max-w-[1600px] mx-auto min-h-screen relative z-10">
+        <div className="h-10 w-48 bg-surface-container-high/30 animate-pulse rounded-lg mb-lg" />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-lg">
+          {[1,2,3].map(i => <div key={i} className="h-52 bg-surface-container-high/30 animate-pulse rounded-lg" />)}
         </div>
-        <div className="card-grid">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="skeleton" style={{ height: '200px' }} />
-          ))}
-        </div>
-      </div>
+      </main>
     );
   }
 
   return (
-    <div className="fade-in">
+    <main className="flex-grow p-margin-mobile md:p-margin-desktop w-full max-w-[1600px] mx-auto min-h-screen relative z-10">
       {/* Header */}
-      <div className="page-header">
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', marginBottom: '4px' }}>
-            <Link to="/teams" style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Teams</Link>
-            <span style={{ color: 'var(--text-muted)' }}>/</span>
-          </div>
-          <h1 className="page-title">{team?.name}</h1>
-          <p className="page-subtitle">{overview.length} members · Live clocks</p>
+      <div className="mb-xxl mt-lg md:mt-0">
+        <div className="flex items-center gap-xs mb-xs">
+          <Link to="/teams" className="font-label-mono text-label-mono text-on-surface-variant opacity-60 hover:text-primary transition-colors uppercase tracking-widest">Teams</Link>
+          <span className="text-on-surface-variant opacity-40">/</span>
         </div>
-        <Button onClick={() => setAddModalOpen(true)} icon="➕">
-          Add Member
-        </Button>
+        <div className="flex justify-between items-start">
+          <div>
+            <h1 className="font-headline-lg text-headline-lg-mobile md:text-headline-lg text-on-surface tracking-tight uppercase">{team?.name}</h1>
+            <p className="font-label-mono text-label-mono text-on-surface-variant opacity-60 uppercase tracking-widest">
+              Active Operatives: {overview.length} | Sync Status: <span className="cyber-cyan-glow">Optimal</span>
+            </p>
+          </div>
+          <button onClick={() => setAddModalOpen(true)} className="flex items-center gap-sm bg-primary/10 border border-primary/50 text-primary font-label-mono text-label-mono uppercase px-lg py-sm hover:bg-primary/20 hover:shadow-[0_0_15px_rgba(239,68,68,0.3)] transition-all rounded-DEFAULT">
+            <span className="material-symbols-outlined text-sm">person_add</span>
+            <span>Add Member</span>
+          </button>
+        </div>
       </div>
 
-      {/* Roster grid */}
-      <div style={{ marginBottom: 'var(--space-2xl)' }}>
-        <h3 className="section-title">👥 Team Members</h3>
-        <RosterGrid members={overview} />
+      {/* Roster Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-lg mb-xxl">
+        {overview.map((member) => (
+          <div key={member.userId || member.id} className="glass-panel rounded-lg p-lg flex flex-col justify-between group hover:border-primary transition-colors hover:shadow-[0_0_20px_rgba(239,68,68,0.15)] relative overflow-hidden cursor-default min-h-[200px]">
+            <div className="flex items-start justify-between mb-xl">
+              <div className="flex items-center gap-md relative z-10">
+                <div className="w-12 h-12 rounded-full flex items-center justify-center border border-primary/30 font-label-mono text-lg text-white" style={{ background: avatarColor(member.name) }}>
+                  {getInitials(member.name)}
+                </div>
+                <div>
+                  <h3 className="font-body-lg text-body-lg text-on-surface font-medium tracking-wide">{member.name}</h3>
+                  <span className="font-label-mono text-[10px] text-on-surface-variant opacity-60 uppercase tracking-widest">{member.email}</span>
+                </div>
+              </div>
+              <div className="flex flex-col items-end relative z-10">
+                <span className="font-label-mono text-[10px] text-primary uppercase tracking-widest mb-xs">{friendlyZoneName(member.timezone)}</span>
+                <span className="cyber-cyan-glow font-label-mono text-[10px] uppercase">Synced</span>
+              </div>
+            </div>
+            <div className="mt-auto relative z-10">
+              <div className="font-display-time text-[48px] leading-none text-on-surface font-bold tracking-tighter group-hover:text-glow transition-all">
+                <LiveClock timezone={member.timezone} size="raw" showDate={false} />
+                <span className="text-[24px] text-on-surface-variant opacity-50 ml-1">{getOffsetLabel(member.timezone)}</span>
+              </div>
+              <div className="w-full h-1 bg-surface-container-highest mt-md rounded-full overflow-hidden">
+                <div className="h-full bg-primary w-3/4 opacity-50" />
+              </div>
+            </div>
+          </div>
+        ))}
       </div>
 
-      {/* Meeting finder */}
-      <div style={{ marginBottom: 'var(--space-2xl)' }}>
+      {/* Meeting Finder */}
+      <div className="mb-xxl">
         <OverlapFinder teamId={id} members={overview} />
       </div>
 
-      {/* Add member modal */}
-      <Modal open={addModalOpen} onClose={() => setAddModalOpen(false)} title="Add Team Member">
-        <form onSubmit={handleAddMember}>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: 'var(--space-md)' }}>
-            Enter the email of a registered TimeSync user to add them to this team.
-          </p>
-          <Input
-            label="Email Address"
-            id="add-member-email"
-            type="email"
-            placeholder="teammate@company.com"
-            value={addEmail}
-            onChange={(e) => setAddEmail(e.target.value)}
-            required
-          />
-          <div className="modal-actions">
-            <Button variant="ghost" type="button" onClick={() => setAddModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={addLoading} icon="➕">
-              Add Member
-            </Button>
+      {/* Add Member Modal */}
+      {addModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm">
+          <div className="glass-panel crimson-glow rounded-xl p-xl max-w-md w-full fade-in-up">
+            <div className="flex justify-between items-center mb-lg border-b border-primary/20 pb-sm">
+              <h3 className="font-headline-md text-headline-md text-on-surface">Add Team Member</h3>
+              <button onClick={() => setAddModalOpen(false)} className="text-on-surface-variant hover:text-primary">
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+            <form onSubmit={handleAddMember} className="space-y-lg">
+              <p className="font-body-md text-on-surface-variant opacity-70 text-sm">Enter the email of a registered TimeSync user to add them.</p>
+              <div>
+                <label className="font-label-mono text-label-mono text-primary uppercase mb-xs block">Email Address</label>
+                <input
+                  type="email"
+                  placeholder="operative@company.com"
+                  value={addEmail}
+                  onChange={(e) => setAddEmail(e.target.value)}
+                  required
+                  className="w-full bg-transparent border-0 border-b border-primary/40 text-on-surface font-body-lg text-body-lg focus:ring-0 focus:border-primary py-sm px-0 neon-input"
+                />
+              </div>
+              <div className="flex gap-sm justify-end">
+                <button type="button" onClick={() => setAddModalOpen(false)} className="px-lg py-sm font-label-mono text-label-mono text-on-surface-variant uppercase hover:text-primary transition-colors">Cancel</button>
+                <button type="submit" disabled={addLoading} className="px-lg py-sm font-label-mono text-label-mono uppercase tracking-widest rounded-DEFAULT btn-glossy text-on-primary disabled:opacity-50">
+                  {addLoading ? 'Adding...' : 'Add Member'}
+                </button>
+              </div>
+            </form>
           </div>
-        </form>
-      </Modal>
-    </div>
+        </div>
+      )}
+    </main>
   );
 }
