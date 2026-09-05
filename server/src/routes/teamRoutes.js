@@ -225,4 +225,63 @@ router.post('/:id/find-overlap', authenticate, async (req, res, next) => {
   }
 });
 
+/**
+ * POST /api/teams/:id/invite-link
+ * Generate or get an invite link token.
+ */
+router.post('/:id/invite-link', authenticate, async (req, res, next) => {
+  try {
+    const token = await teamService.getInviteLink(req.params.id, req.user.id);
+    return res.json({ token });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/teams/join/:token
+ * Join a team via invite token.
+ */
+router.post('/join/:token', authenticate, async (req, res, next) => {
+  try {
+    const membership = await teamService.joinViaLink(req.params.token, req.user.id);
+    
+    // Notify connected clients
+    const io = req.app.get('io');
+    if (io) {
+      const { notifyTeamUpdate } = require('../socket/teamClock');
+      notifyTeamUpdate(io, membership.teamId);
+    }
+    
+    return res.json({ status: 'joined', teamId: membership.teamId });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * PUT /api/teams/:id/members/:userId/role
+ * Update a member's role.
+ */
+router.put('/:id/members/:userId/role', authenticate, async (req, res, next) => {
+  try {
+    const { role } = req.body;
+    if (!role) {
+      return res.status(400).json({ error: { message: 'role is required' } });
+    }
+    const result = await teamService.updateRole(req.params.id, req.params.userId, role, req.user.id);
+    
+    // Notify connected clients
+    const io = req.app.get('io');
+    if (io) {
+      const { notifyTeamUpdate } = require('../socket/teamClock');
+      notifyTeamUpdate(io, req.params.id);
+    }
+    
+    return res.json({ status: 'updated' });
+  } catch (err) {
+    next(err);
+  }
+});
+
 module.exports = router;

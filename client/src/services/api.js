@@ -127,12 +127,15 @@ export const teamAPI = {
   getInvites: () => api.get('/teams/invites'),
   acceptInvite: (teamId, userId) => api.post(`/teams/${teamId}/invites/${userId}/accept`),
   declineInvite: (teamId, userId) => api.post(`/teams/${teamId}/invites/${userId}/decline`),
+  getInviteLink: (teamId) => api.post(`/teams/${teamId}/invite-link`),
+  joinViaLink: (token) => api.post(`/teams/join/${token}`),
+  updateRole: (teamId, userId, role) => api.put(`/teams/${teamId}/members/${userId}/role`, { role }),
 };
 
 // ── Shared Times ─────────────────────────────────────────────────────────────
 export const sharedTimeAPI = {
   create: (data) => api.post('/shared-times', data),
-  resolve: (id, accessKey, tz) => api.get(`/shared-times/${id}`, { params: { key: accessKey, ...(tz ? { tz } : {}) } }),
+  resolve: (id, accessKey, tz) => api.get(`/shared-times/${id}/${accessKey}`, { params: { ...(tz ? { tz } : {}) } }),
 };
 
 export default api;

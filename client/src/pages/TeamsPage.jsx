@@ -33,7 +33,9 @@ export default function TeamsPage() {
       setNewTeamName('');
       setShowModal(false);
       navigate('/teams/' + res.data.team.id);
-    } catch (err) { toast.error(err.message); }
+    } catch (err) { 
+      toast.error(err.response?.data?.error?.message || err.message); 
+    }
     finally { setCreateLoading(false); }
   };
 

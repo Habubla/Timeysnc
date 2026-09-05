@@ -150,8 +150,9 @@ async function addMember(teamId, email, requesterId) {
   });
 
   if (!userToAdd) {
-    // Return generic success to prevent email enumeration
-    return { status: 'pending', user: { email } };
+    const err = new Error('No user found with that email address');
+    err.code = 'NOT_FOUND';
+    throw err;
   }
 
   // Check not already a member
@@ -160,8 +161,9 @@ async function addMember(teamId, email, requesterId) {
   });
 
   if (existing) {
-    // Return generic success to prevent email enumeration
-    return existing;
+    const err = new Error('User is already in the team or has a pending invite');
+    err.code = 'CONFLICT';
+    throw err;
   }
 
   const membership = await prisma.teamMember.create({
@@ -264,12 +266,23 @@ async function getTeamOverview(teamId) {
 
   // Pre-calculate live times for all members
   return team.members.map((m) => {
-    const timeInfo = conversionService.convertTimeToZone(new Date().toISOString(), m.user.homeTimezone);
-    const workingStatus = conversionService.getWorkingStatus(
-      timeInfo.timeStr,
-      m.user.workStartLocal,
-      m.user.workEndLocal
-    );
+    const timeInfo = conversionService.getCurrentTimeInZone(m.user.homeTimezone);
+    
+    // Check if current time is within working hours
+    let workingStatus = 'outside_hours';
+    try {
+      const currentHm = timeInfo.datetime.substring(11, 16); // e.g. "14:30"
+      if (m.user.workStartLocal && m.user.workEndLocal) {
+        if (m.user.workStartLocal < m.user.workEndLocal) {
+          if (currentHm >= m.user.workStartLocal && currentHm <= m.user.workEndLocal) workingStatus = 'working';
+        } else {
+          // Overnight shift (e.g., 22:00 to 06:00)
+          if (currentHm >= m.user.workStartLocal || currentHm <= m.user.workEndLocal) workingStatus = 'working';
+        }
+      }
+    } catch (e) {
+      // Fallback
+    }
 
     return {
       userId: m.user.id,
@@ -393,6 +406,104 @@ async function declineInvite(teamId, userId) {
   });
 }
 
+/**
+ * Get or generate an invite link for a team.
+ */
+async function getInviteLink(teamId, requesterId) {
+  const membership = await prisma.teamMember.findUnique({
+    where: { teamId_userId: { teamId, userId: requesterId } },
+  });
+  if (!membership || !['owner', 'admin'].includes(membership.role)) {
+    const err = new Error('Only owners and admins can generate invite links');
+    err.code = 'FORBIDDEN';
+    throw err;
+  }
+  let team = await prisma.team.findUnique({ where: { id: teamId } });
+  if (!team.inviteToken) {
+    const crypto = require('crypto');
+    const token = crypto.randomBytes(16).toString('hex');
+    team = await prisma.team.update({
+      where: { id: teamId },
+      data: { inviteToken: token }
+    });
+  }
+  return team.inviteToken;
+}
+
+/**
+ * Join a team via invite link.
+ */
+async function joinViaLink(token, userId) {
+  const team = await prisma.team.findUnique({ where: { inviteToken: token } });
+  if (!team) {
+    const err = new Error('Invalid or expired invite link');
+    err.code = 'NOT_FOUND';
+    throw err;
+  }
+  
+  const existing = await prisma.teamMember.findUnique({
+    where: { teamId_userId: { teamId: team.id, userId } }
+  });
+  
+  if (existing) {
+    if (existing.status === 'pending') {
+      return prisma.teamMember.update({
+        where: { teamId_userId: { teamId: team.id, userId } },
+        data: { status: 'accepted', joinedAt: new Date() }
+      });
+    }
+    return existing;
+  }
+  
+  return prisma.teamMember.create({
+    data: { teamId: team.id, userId, role: 'member', status: 'accepted' },
+    include: { team: true }
+  });
+}
+
+/**
+ * Update member role.
+ */
+async function updateRole(teamId, targetUserId, newRole, requesterId) {
+  const requesterMembership = await prisma.teamMember.findUnique({
+    where: { teamId_userId: { teamId, userId: requesterId } },
+  });
+  if (!requesterMembership || !['owner', 'admin'].includes(requesterMembership.role)) {
+    const err = new Error('Forbidden');
+    err.code = 'FORBIDDEN';
+    throw err;
+  }
+  
+  const targetMembership = await prisma.teamMember.findUnique({
+    where: { teamId_userId: { teamId, userId: targetUserId } },
+  });
+  if (!targetMembership) {
+    const err = new Error('Member not found');
+    err.code = 'NOT_FOUND';
+    throw err;
+  }
+  if (targetMembership.role === 'owner') {
+    const err = new Error('Cannot change owner role');
+    err.code = 'FORBIDDEN';
+    throw err;
+  }
+  if (requesterMembership.role === 'admin' && newRole === 'admin') {
+    const err = new Error('Only owners can promote to admin');
+    err.code = 'FORBIDDEN';
+    throw err;
+  }
+  if (!['admin', 'member'].includes(newRole)) {
+    const err = new Error('Invalid role');
+    err.code = 'VALIDATION_ERROR';
+    throw err;
+  }
+  
+  return prisma.teamMember.update({
+    where: { teamId_userId: { teamId, userId: targetUserId } },
+    data: { role: newRole }
+  });
+}
+
 module.exports = {
   createTeam,
   getUserTeams,
@@ -405,4 +516,7 @@ module.exports = {
   getUserInvites,
   acceptInvite,
   declineInvite,
+  getInviteLink,
+  joinViaLink,
+  updateRole,
 };

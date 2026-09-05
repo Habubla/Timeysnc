@@ -4,23 +4,24 @@ import { DateTime } from 'luxon';
 import { sharedTimeAPI } from '../../services/api';
 import { detectTimezone, friendlyZoneName, getOffsetLabel } from '../../utils/time';
 import LiveClock from '../common/LiveClock';
+import TimezoneSelect from '../common/TimezoneSelect';
 
 export default function ResolvedView() {
-  const { id } = useParams();
+  const { id, accessKey: pathAccessKey } = useParams();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const viewerTz = detectTimezone();
+  const [selectedTz, setSelectedTz] = useState(() => detectTimezone());
   const searchParams = new URLSearchParams(window.location.search);
-  const accessKey = searchParams.get('key');
+  const accessKey = pathAccessKey || searchParams.get('key');
 
   useEffect(() => {
     sharedTimeAPI
-      .resolve(id, accessKey, viewerTz)
+      .resolve(id, accessKey, selectedTz)
       .then((res) => setData(res.data))
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [id, accessKey, viewerTz]);
+  }, [id, accessKey, selectedTz]);
 
   if (loading) {
     return (
@@ -53,8 +54,8 @@ export default function ResolvedView() {
 
   const shared = data.sharedTime || data;
   const viewerDt = shared.viewerTime
-    ? DateTime.fromISO(shared.viewerTime.datetime, { zone: viewerTz })
-    : DateTime.fromISO(shared.utcDatetime).setZone(viewerTz);
+    ? DateTime.fromISO(shared.viewerTime.datetime, { zone: selectedTz })
+    : DateTime.fromISO(shared.utcDatetime).setZone(selectedTz);
   const sourceDt = shared.sourceTime
     ? DateTime.fromISO(shared.sourceTime.datetime, { zone: shared.sourceTime.timezone })
     : DateTime.fromISO(shared.utcDatetime).setZone(shared.sourceTimezone);
@@ -94,13 +95,16 @@ export default function ResolvedView() {
             <div className="absolute inset-0 bg-gradient-to-t from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
             <span className="font-label-mono text-label-mono text-primary tracking-widest uppercase flex items-center gap-xs">
               <span className="w-2 h-2 rounded-full bg-secondary-container shadow-[0_0_10px_rgba(0,241,254,0.8)]" />
-              Your Local Time ({getOffsetLabel(viewerTz)})
+              Viewing in ({getOffsetLabel(selectedTz)})
             </span>
             <div className="font-display-time text-display-time text-on-background tracking-tighter text-glow leading-none">
               {viewerDt.toFormat('HH:mm')}<span className="text-primary text-4xl opacity-80">.00</span>
             </div>
-            <div className="font-body-lg text-body-lg text-primary opacity-80">
+            <div className="font-body-lg text-body-lg text-primary opacity-80 mb-sm">
               {viewerDt.toFormat('cccc, LLLL d')}
+            </div>
+            <div className="w-64 max-w-full relative z-20">
+              <TimezoneSelect value={selectedTz} onChange={setSelectedTz} label="" id="viewer-tz-select" />
             </div>
           </div>
 
@@ -111,8 +115,8 @@ export default function ResolvedView() {
               <span className="font-headline-md text-headline-md text-on-surface text-glow">{sourceDt.toFormat('HH:mm')}</span>
             </div>
             <div className="bg-surface-container-lowest/50 p-md rounded-lg border border-primary/20 flex flex-col items-start text-left gap-xs hover:border-primary transition-colors hover:shadow-[0_0_20px_rgba(239,68,68,0.15)]">
-              <span className="font-label-mono text-label-mono text-on-surface-variant opacity-60">{friendlyZoneName(viewerTz)}</span>
-              <span className="font-headline-md text-headline-md text-on-surface text-glow">{getOffsetLabel(viewerTz)}</span>
+              <span className="font-label-mono text-label-mono text-on-surface-variant opacity-60">{friendlyZoneName(selectedTz)}</span>
+              <span className="font-headline-md text-headline-md text-on-surface text-glow">{getOffsetLabel(selectedTz)}</span>
             </div>
           </div>
         </div>
@@ -122,7 +126,7 @@ export default function ResolvedView() {
       <footer className="w-full py-md border-t border-primary/20 bg-surface/50 backdrop-blur-md flex justify-center items-center z-40 relative">
         <div className="font-label-mono text-label-mono text-on-surface-variant flex items-center gap-sm opacity-70">
           <span className="material-symbols-outlined text-[14px] text-primary animate-pulse text-glow">schedule</span>
-          Current Time: <LiveClock timezone={viewerTz} size="sm" showDate={false} />
+          Current Time: <LiveClock timezone={selectedTz} size="sm" showDate={false} />
         </div>
       </footer>
     </div>

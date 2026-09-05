@@ -10,6 +10,7 @@ import Signup from './pages/Signup';
 import Dashboard from './pages/Dashboard';
 import TeamView from './pages/TeamView';
 import TeamsPage from './pages/TeamsPage';
+import JoinTeamPage from './pages/JoinTeamPage';
 import ConverterPage from './pages/ConverterPage';
 import ShareTimePage from './pages/ShareTimePage';
 import SharedTimePage from './pages/SharedTimePage';
@@ -64,6 +65,10 @@ function AppRoutes() {
     <Routes>
       {/* Public: shared time link (no auth required) */}
       <Route path="/s/:id" element={<SharedTimePage />} />
+      <Route path="/s/:id/:accessKey" element={<SharedTimePage />} />
+      
+      {/* Join Team Link */}
+      <Route path="/join/:token" element={<JoinTeamPage />} />
 
       {/* Guest only */}
       <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />

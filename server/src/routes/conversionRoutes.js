@@ -15,7 +15,7 @@ const router = Router();
  * Body: { datetime: string, fromTimezone: string, toTimezones: string[] }
  * Returns: { source: object, conversions: object[] }
  */
-router.post('/convert', async (req, res, next) => {
+router.post('/', async (req, res, next) => {
   try {
     const { datetime, fromTimezone, toTimezones } = req.body;
 

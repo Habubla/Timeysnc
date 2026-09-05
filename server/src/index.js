@@ -62,7 +62,7 @@ app.use(limiter);
 
 const authLimiter = rateLimit({
   windowMs: 60 * 1000,       // 1 minute
-  max: 5,                    // 5 attempts
+  max: 20,                   // 20 attempts
   message: { error: { message: 'Too many auth attempts, try again in a minute', code: 'RATE_LIMIT' } },
 });
 

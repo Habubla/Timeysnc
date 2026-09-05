@@ -112,18 +112,15 @@ function errorHandler(err, _req, res, _next) {
     });
   }
 
+  if (err.code === 'CONFLICT') {
+    return res.status(409).json({
+      error: { message: err.message, code: 'CONFLICT' },
+    });
+  }
+
   if (err.code === 'ENUMERATION_SAFE') {
-    return res.status(201).json({
-      message: err.message,
-      // Provide mock token structure if frontend needs it to not crash immediately
-      // Alternatively, the frontend should be prepared to handle just a message
-      token: 'mock-token-for-enum-safety',
-      refreshToken: 'mock-refresh-for-enum-safety',
-      user: {
-        id: '00000000-0000-0000-0000-000000000000',
-        name: 'Pending User',
-        email: 'pending@example.com'
-      }
+    return res.status(409).json({
+      error: { message: 'An account with this email already exists', code: 'CONFLICT' },
     });
   }
 

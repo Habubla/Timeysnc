@@ -25,10 +25,11 @@ model User {
 }
 
 model Team {
-  id        String       @id @default(uuid())
-  name      String
-  ownerId   String
-  createdAt DateTime     @default(now())
+  id          String       @id @default(uuid())
+  name        String
+  ownerId     String
+  inviteToken String?      @unique
+  createdAt   DateTime     @default(now())
 
   owner     User         @relation("TeamOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   members   TeamMember[]

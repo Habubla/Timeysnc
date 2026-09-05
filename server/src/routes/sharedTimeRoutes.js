@@ -78,4 +78,18 @@ router.get('/:id', resolveLimiter, optionalAuth, async (req, res, next) => {
   }
 });
 
+/**
+ * GET /api/shared-times/:id/:accessKey
+ * Resolve via path params (for robust link sharing).
+ */
+router.get('/:id/:accessKey', resolveLimiter, optionalAuth, async (req, res, next) => {
+  try {
+    const viewerTimezone = req.query.tz || (req.user ? req.user.homeTimezone : 'UTC');
+    const result = await sharedTimeService.resolveSharedTime(req.params.id, req.params.accessKey, viewerTimezone);
+    return res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
 module.exports = router;

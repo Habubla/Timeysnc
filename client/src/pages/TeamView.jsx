@@ -21,6 +21,9 @@ export default function TeamView() {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [addEmail, setAddEmail] = useState('');
   const [addLoading, setAddLoading] = useState(false);
+  const [inviteLink, setInviteLink] = useState('');
+
+  const currentUserRole = overview.find(m => m.userId === user?.id)?.role || 'member';
 
   const fetchTeam = async () => {
     try {
@@ -31,18 +34,49 @@ export default function TeamView() {
       setTeam(teamRes.data.team);
       setOverview(overviewRes.data.members || []);
     } catch (err) {
-      toast.error(err.message);
+      toast.error(err.response?.data?.error?.message || err.message);
       navigate('/teams');
     } finally { setLoading(false); }
+  };
+
+  const handleUpdateRole = async (targetUserId, newRole) => {
+    try {
+      await teamAPI.updateRole(id, targetUserId, newRole);
+      toast.success('Role updated');
+      fetchTeam();
+    } catch (err) {
+      toast.error(err.response?.data?.error?.message || err.message);
+    }
+  };
+
+  const handleRemoveMember = async (targetUserId) => {
+    if (!window.confirm('Are you sure you want to remove this member?')) return;
+    try {
+      await teamAPI.removeMember(id, targetUserId);
+      toast.success('Member removed');
+      fetchTeam();
+    } catch (err) {
+      toast.error(err.response?.data?.error?.message || err.message);
+    }
+  };
+
+  const handleGenerateLink = async () => {
+    try {
+      const res = await teamAPI.getInviteLink(id);
+      const link = window.location.origin + '/join/' + res.data.token;
+      setInviteLink(link);
+    } catch (err) {
+      toast.error(err.response?.data?.error?.message || err.message);
+    }
   };
 
   useEffect(() => { fetchTeam(); }, [id]);
 
   useEffect(() => {
     if (!socket || !id) return;
-    socket.emit('join-team', id);
-    socket.on('team-update', () => fetchTeam());
-    return () => { socket.emit('leave-team', id); socket.off('team-update'); };
+    socket.emit('join-team', { teamId: id });
+    socket.on('team-updated', () => fetchTeam());
+    return () => { socket.emit('leave-team', { teamId: id }); socket.off('team-updated'); };
   }, [socket, id]);
 
   const handleAddMember = async (e) => {
@@ -54,7 +88,9 @@ export default function TeamView() {
       setAddEmail('');
       setAddModalOpen(false);
       await fetchTeam();
-    } catch (err) { toast.error(err.message); }
+    } catch (err) { 
+      toast.error(err.response?.data?.error?.message || err.message); 
+    }
     finally { setAddLoading(false); }
   };
 
@@ -101,13 +137,40 @@ export default function TeamView() {
                   {getInitials(member.name)}
                 </div>
                 <div>
-                  <h3 className="font-body-lg text-body-lg text-on-surface font-medium tracking-wide">{member.name}</h3>
-                  <span className="font-label-mono text-[10px] text-on-surface-variant opacity-60 uppercase tracking-widest">{member.email}</span>
+                  <h3 className="font-body-lg text-body-lg text-on-surface font-medium tracking-wide flex items-center gap-2">
+                    {member.name}
+                    {member.role === 'owner' && <span className="text-[10px] bg-primary/20 text-primary border border-primary/30 px-2 py-0.5 rounded uppercase tracking-widest font-label-mono">Owner</span>}
+                    {member.role === 'admin' && <span className="text-[10px] bg-secondary-container/20 text-secondary-container border border-secondary-container/30 px-2 py-0.5 rounded uppercase tracking-widest font-label-mono">Admin</span>}
+                  </h3>
+                  <span className="font-label-mono text-[10px] text-on-surface-variant opacity-60 uppercase tracking-widest block mb-1">{member.email}</span>
+                  
+                  {/* Role Management Controls */}
+                  {member.userId !== user?.id && (currentUserRole === 'owner' || (currentUserRole === 'admin' && member.role === 'member')) && (
+                    <div className="flex gap-2 mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                      {currentUserRole === 'owner' && member.role === 'member' && (
+                        <button onClick={() => handleUpdateRole(member.userId, 'admin')} className="text-[10px] text-secondary-container border border-secondary-container/30 hover:bg-secondary-container/10 px-2 py-1 rounded font-label-mono uppercase tracking-widest transition-colors">
+                          Promote
+                        </button>
+                      )}
+                      {currentUserRole === 'owner' && member.role === 'admin' && (
+                        <button onClick={() => handleUpdateRole(member.userId, 'member')} className="text-[10px] text-tertiary-fixed-dim border border-tertiary-fixed-dim/30 hover:bg-tertiary-fixed-dim/10 px-2 py-1 rounded font-label-mono uppercase tracking-widest transition-colors">
+                          Demote
+                        </button>
+                      )}
+                      <button onClick={() => handleRemoveMember(member.userId)} className="text-[10px] text-primary border border-primary/30 hover:bg-primary/10 px-2 py-1 rounded font-label-mono uppercase tracking-widest transition-colors ml-auto">
+                        Remove
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="flex flex-col items-end relative z-10">
                 <span className="font-label-mono text-[10px] text-primary uppercase tracking-widest mb-xs">{friendlyZoneName(member.timezone)}</span>
-                <span className="cyber-cyan-glow font-label-mono text-[10px] uppercase">Synced</span>
+                {member.status === 'pending' ? (
+                  <span className="text-tertiary-fixed-dim font-label-mono text-[10px] uppercase animate-pulse">Pending Invite</span>
+                ) : (
+                  <span className="cyber-cyan-glow font-label-mono text-[10px] uppercase">Synced</span>
+                )}
               </div>
             </div>
             <div className="mt-auto relative z-10">
@@ -138,10 +201,30 @@ export default function TeamView() {
                 <span className="material-symbols-outlined">close</span>
               </button>
             </div>
+            
+            {/* Invite Link Section */}
+            {['owner', 'admin'].includes(currentUserRole) && (
+              <div className="mb-lg pb-lg border-b border-primary/10">
+                <h4 className="font-label-mono text-label-mono text-primary uppercase mb-sm text-glow block">Share Invite Link</h4>
+                <p className="font-body-md text-on-surface-variant opacity-70 text-sm mb-md">Anyone with this link can join your team, even if they aren't registered yet.</p>
+                {inviteLink ? (
+                  <div className="flex items-center gap-2">
+                    <input readOnly value={inviteLink} className="flex-1 bg-surface-container-high/30 border border-primary/20 rounded px-3 py-2 text-on-surface-variant font-label-mono text-sm focus:ring-0 outline-none" />
+                    <button onClick={() => { navigator.clipboard.writeText(inviteLink); toast.success('Link copied!'); }} className="px-4 py-2 bg-primary/10 border border-primary/50 text-primary hover:bg-primary/20 rounded transition-colors font-label-mono text-sm uppercase">Copy</button>
+                  </div>
+                ) : (
+                  <button onClick={handleGenerateLink} className="w-full py-2 border border-primary text-primary hover:bg-primary/10 rounded font-label-mono uppercase tracking-widest transition-colors flex items-center justify-center gap-2">
+                    <span className="material-symbols-outlined text-sm">link</span>
+                    Generate Invite Link
+                  </button>
+                )}
+              </div>
+            )}
+
             <form onSubmit={handleAddMember} className="space-y-lg">
-              <p className="font-body-md text-on-surface-variant opacity-70 text-sm">Enter the email of a registered TimeSync user to add them.</p>
               <div>
-                <label className="font-label-mono text-label-mono text-primary uppercase mb-xs block">Email Address</label>
+                <h4 className="font-label-mono text-label-mono text-primary uppercase mb-sm text-glow block">Direct Invite</h4>
+                <p className="font-body-md text-on-surface-variant opacity-70 text-sm mb-xs">Enter the email of a registered TimeSync user to invite them.</p>
                 <input
                   type="email"
                   placeholder="operative@company.com"
